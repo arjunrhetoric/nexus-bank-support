@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Sidebar from './components/Sidebar';
 import Dashboard from './pages/Dashboard';
 import Support from './pages/Support';
+import Auth from './pages/Auth';
 import { Cards, Alerts, Settings } from './pages/Placeholders';
-import { Bell, Search, User } from 'lucide-react';
+import { Bell, Search, User, LogOut } from 'lucide-react';
 
 const pages = {
   dashboard: Dashboard,
@@ -15,6 +16,33 @@ const pages = {
 
 export default function App() {
   const [page, setPage] = useState('dashboard');
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    const savedUser = localStorage.getItem('nexus_user');
+    if (savedUser) {
+      try {
+        setUser(JSON.parse(savedUser));
+      } catch (e) {}
+    }
+  }, []);
+
+  const handleLogin = (userData, token) => {
+    localStorage.setItem('nexus_token', token);
+    localStorage.setItem('nexus_user', JSON.stringify(userData));
+    setUser(userData);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('nexus_token');
+    localStorage.removeItem('nexus_user');
+    setUser(null);
+  };
+
+  if (!user) {
+    return <Auth onLogin={handleLogin} />;
+  }
+
   const Page = pages[page] || Dashboard;
 
   return (
@@ -49,14 +77,17 @@ export default function App() {
               <div style={{ width: 26, height: 26, borderRadius: 8, background: 'linear-gradient(135deg, var(--accent), #6366f1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <User size={13} color="#fff" strokeWidth={2} />
               </div>
-              <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 13, color: 'var(--text-primary)' }}>Alex Morgan</span>
+              <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 13, color: 'var(--text-primary)' }}>{user.name}</span>
             </div>
+            <button onClick={handleLogout} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, padding: '8px', cursor: 'pointer', color: 'var(--accent-red)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <LogOut size={16} />
+            </button>
           </div>
         </header>
 
         {/* Page content */}
         <main style={{ flex: 1, overflowY: 'auto' }}>
-          <Page />
+          <Page user={user} />
         </main>
       </div>
     </div>

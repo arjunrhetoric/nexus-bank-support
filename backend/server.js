@@ -1,126 +1,150 @@
+require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
-const fs = require("fs");
-const path = require("path");
+const mongoose = require("mongoose");
 const { v4: uuidv4 } = require("uuid");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const DATA_FILE = path.join(__dirname, "data", "tickets.json");
+const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/nexus-bank";
+const JWT_SECRET = process.env.JWT_SECRET || "nexus_secret_key";
 
 app.use(cors());
 app.use(express.json());
 
-// Ensure data directory and file exist
-if (!fs.existsSync(path.join(__dirname, "data"))) {
-  fs.mkdirSync(path.join(__dirname, "data"));
-}
-if (!fs.existsSync(DATA_FILE)) {
-  fs.writeFileSync(
-    DATA_FILE,
-    JSON.stringify([
-      {
-        id: "TKT-001",
-        subject: "Unable to access online banking portal",
-        category: "Technical",
-        priority: "High",
-        status: "In Progress",
-        message:
-          "I have been unable to log into my online banking account for the past 2 days. The page keeps showing an error.",
-        createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-        updatedAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: "TKT-002",
-        subject: "Dispute on transaction dated Dec 15",
-        category: "Transaction",
-        priority: "Medium",
-        status: "Open",
-        message:
-          "There is an unauthorized charge of $245.00 on my account from Dec 15. I did not make this purchase.",
-        createdAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-        updatedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: "TKT-003",
-        subject: "Request for account statement",
-        category: "Account",
-        priority: "Low",
-        status: "Resolved",
-        message: "I need a detailed account statement for the last 6 months for visa application purposes.",
-        createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
-        updatedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-    ])
-  );
-}
+// MongoDB connection
+mongoose
+  .connect(MONGO_URI)
+  .then(() => console.log("Connected to MongoDB"))
+  .catch((err) => console.error("MongoDB connection error:", err));
 
-const readTickets = () => {
+// Ticket schema and model
+const ticketSchema = new mongoose.Schema({
+  id: String,
+  subject: String,
+  category: String,
+  priority: String,
+  status: String,
+  message: String,
+  createdAt: Date,
+  updatedAt: Date,
+});
+
+const Ticket = mongoose.model("Ticket", ticketSchema);
+
+// User schema and model
+const userSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  email: { type: String, required: true, unique: true },
+  password: { type: String, required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+
+const User = mongoose.model("User", userSchema);
+
+// Auth Routes
+
+// POST signup
+app.post("/api/auth/signup", async (req, res) => {
   try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-  } catch {
-    return [];
-  }
-};
+    const { name, email, password } = req.body;
+    const existingUser = await User.findOne({ email });
+    if (existingUser) return res.status(400).json({ error: "User already exists" });
 
-const writeTickets = (tickets) => {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(tickets, null, 2));
-};
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const user = new User({ name, email, password: hashedPassword });
+    await user.save();
+    
+    res.status(201).json({ success: true, message: "User created" });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to signup" });
+  }
+});
+
+// POST signin
+app.post("/api/auth/signin", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await User.findOne({ email });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) return res.status(400).json({ error: "Invalid credentials" });
+
+    const token = jwt.sign({ id: user._id, email: user.email }, JWT_SECRET, { expiresIn: '1h' });
+    res.json({ success: true, token, user: { id: user._id, name: user.name, email: user.email } });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to signin" });
+  }
+});
 
 // GET all tickets
-app.get("/api/tickets", (req, res) => {
-  const tickets = readTickets();
-  res.json({ success: true, data: tickets });
+app.get("/api/tickets", async (req, res) => {
+  try {
+    const tickets = await Ticket.find();
+    res.json({ data: tickets });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch tickets" });
+  }
 });
 
 // GET single ticket
-app.get("/api/tickets/:id", (req, res) => {
-  const tickets = readTickets();
-  const ticket = tickets.find((t) => t.id === req.params.id);
-  if (!ticket) return res.status(404).json({ success: false, message: "Ticket not found" });
-  res.json({ success: true, data: ticket });
+app.get("/api/tickets/:id", async (req, res) => {
+  try {
+    const ticket = await Ticket.findOne({ id: req.params.id });
+    if (!ticket) return res.status(404).json({ success: false, message: "Ticket not found" });
+    res.json({ success: true, data: ticket });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch ticket" });
+  }
 });
 
 // POST create ticket
-app.post("/api/tickets", (req, res) => {
-  const { subject, category, priority, message } = req.body;
-  if (!subject || !message) {
-    return res.status(400).json({ success: false, message: "Subject and message are required" });
+app.post("/api/tickets", async (req, res) => {
+  try {
+    const newTicket = new Ticket({
+      ...req.body,
+      id: uuidv4(),
+      status: "Open",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    await newTicket.save();
+    res.status(201).json({ data: newTicket });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to create ticket" });
   }
-  const tickets = readTickets();
-  const newTicket = {
-    id: `TKT-${String(tickets.length + 1).padStart(3, "0")}`,
-    subject,
-    category: category || "General",
-    priority: priority || "Medium",
-    status: "Open",
-    message,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  tickets.unshift(newTicket);
-  writeTickets(tickets);
-  res.status(201).json({ success: true, data: newTicket });
 });
 
 // PATCH update ticket status
-app.patch("/api/tickets/:id", (req, res) => {
-  const tickets = readTickets();
-  const idx = tickets.findIndex((t) => t.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ success: false, message: "Ticket not found" });
-  tickets[idx] = { ...tickets[idx], ...req.body, updatedAt: new Date().toISOString() };
-  writeTickets(tickets);
-  res.json({ success: true, data: tickets[idx] });
+app.patch("/api/tickets/:id", async (req, res) => {
+  try {
+    const tickets = await Ticket.find();
+    const idx = tickets.findIndex((t) => t.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ success: false, message: "Ticket not found" });
+    tickets[idx] = { ...tickets[idx], ...req.body, updatedAt: new Date().toISOString() };
+    await Ticket.updateOne({ id: req.params.id }, { ...req.body, updatedAt: new Date().toISOString() });
+    res.json({ success: true, data: tickets[idx] });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update ticket" });
+  }
 });
 
 // DELETE ticket
-app.delete("/api/tickets/:id", (req, res) => {
-  let tickets = readTickets();
-  const idx = tickets.findIndex((t) => t.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ success: false, message: "Ticket not found" });
-  tickets.splice(idx, 1);
-  writeTickets(tickets);
-  res.json({ success: true, message: "Ticket deleted" });
+app.delete("/api/tickets/:id", async (req, res) => {
+  try {
+    const tickets = await Ticket.find();
+    const idx = tickets.findIndex((t) => t.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ success: false, message: "Ticket not found" });
+    tickets.splice(idx, 1);
+    await Ticket.deleteOne({ id: req.params.id });
+    res.json({ success: true, message: "Ticket deleted" });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to delete ticket" });
+  }
 });
 
 // Health check

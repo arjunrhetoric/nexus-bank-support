@@ -11,6 +11,7 @@ services:
     environment:
       - PORT=5000
       - NODE_ENV=production
+      - MONGO_URI=mongodb://mongo:27017/nexus-bank
     volumes:
       - ticket-data:/app/data
     restart: unless-stopped
@@ -32,6 +33,17 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  mongo:
+    image: mongo:latest
+    container_name: nexus-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+
 volumes:
   ticket-data:
+    driver: local
+  mongo-data:
     driver: local

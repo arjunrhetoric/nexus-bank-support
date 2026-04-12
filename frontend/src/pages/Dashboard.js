@@ -29,7 +29,7 @@ function fmt(n) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 }
 
-export default function Dashboard() {
+export default function Dashboard({ user }) {
   const [visible, setVisible] = useState(true);
 
   return (
@@ -40,7 +40,7 @@ export default function Dashboard() {
           NEXUS BANK / DASHBOARD
         </p>
         <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 28, color: 'var(--text-primary)' }}>
-          Good morning, Alex 👋
+          Good morning, {user?.name.split(' ')[0] || 'User'} 👋
         </h1>
       </div>
 
